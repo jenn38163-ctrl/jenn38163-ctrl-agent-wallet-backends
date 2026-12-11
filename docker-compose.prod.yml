@@ -1,0 +1,79 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sentinel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-agent_wallet_os}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - sentinel_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentinel} -d ${POSTGRES_DB:-agent_wallet_os}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  garn:
+    build:
+      context: ./garn
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./garn/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agent_wallet_os}
+      LEDGER_HOLD: ${LEDGER_HOLD:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8000"
+    networks:
+      - sentinel_internal
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agent_wallet_os}
+      GARN_SERVICE_URL: http://garn:8000
+      LEDGER_HOLD: ${LEDGER_HOLD:-true}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      garn:
+        condition: service_healthy
+    networks:
+      - sentinel_internal
+      - public_edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pg_data:
+
+networks:
+  sentinel_internal:
+    driver: bridge
+    internal: true
+  public_edge:
+    driver: bridge
