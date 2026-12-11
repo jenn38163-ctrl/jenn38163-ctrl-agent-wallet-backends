@@ -17,6 +17,8 @@ import {
 import { createFacility, processDrawRequest } from "./facilities.js";
 import { SettlementWorker } from "./settlement_worker.js";
 import { verifyPayuSignature, processPayuWebhookTx } from "./payu_webhook.js";
+import accountDeletionRoutes from "./accountDeletionRoutes.js";
+import walletPassRoutes from "./walletPassRoutes.js";
 
 const DISABLED_PROVIDERS = new Set(["STARKNET", "PIMLICO"]);
 const SUPPORTED_PROVIDERS = new Set(["PAYU"]);
@@ -57,6 +59,8 @@ export function createApp() {
   );
 
   app.use(express.json({ limit: "256kb" }));
+  app.use(accountDeletionRoutes);
+  app.use(walletPassRoutes);
   app.get("/healthz", (_, res) => res.json({ ok: true, service: "agent-wallet-backend" }));
   app.get("/readyz", async (_, res) => {
     try {
